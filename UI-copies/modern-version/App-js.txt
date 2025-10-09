@@ -1,0 +1,193 @@
+import React, { useRef, useState } from "react";
+import { AgGridReact } from "ag-grid-react";
+import "ag-grid-community/styles/ag-grid.css";
+import "ag-grid-community/styles/ag-theme-quartz.css";
+import { AllCommunityModule, ModuleRegistry } from "ag-grid-community";
+import "./App.css"; // ← new styles
+ModuleRegistry.registerModules([AllCommunityModule]);
+
+function App() {
+  const rightsGridRef = useRef(null);
+  const accessGridRef = useRef(null);
+
+  const [username, setUsername] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [rightsRowData, setRightsRowData] = useState([]);
+  const [accessRowData, setAccessRowData] = useState([]);
+  const [accessColumnDefs, setAccessColumnDefs] = useState([]);
+
+  // dynamic heights (per grid)
+  const [accessHeight, setAccessHeight] = useState(200);
+  const [rightsHeight, setRightsHeight] = useState(200);
+
+  // compute table height based on number of rows
+  const computeHeight = (rows) => {
+    const rowH = 28;
+    const headerH = 42;
+    const padding = 12;
+    const min = 180;
+    const max = 560;
+    const h = headerH + rows * rowH + padding;
+    return Math.max(min, Math.min(h, max));
+  };
+
+  const rightsColumnDefs = [
+    { headerName: "User ID", field: "serialNumber" },
+    { headerName: "SSO ID", field: "userId" },
+    { headerName: "First Name", field: "firstName" },
+    { headerName: "Last Name", field: "lastName" },
+    { headerName: "Region", field: "region" },
+    { headerName: "Department", field: "department" },
+    { headerName: "Sub Department", field: "subDepartment" },
+  ];
+
+  const defaultColDef = { sortable: true, filter: true, flex: 1 };
+
+  const toHeader = (key) =>
+    key
+      .replace(/[_\-]+/g, " ")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\b\w/g, (m) => m.toUpperCase());
+
+  const handleSearch = async () => {
+    const u = username.trim();
+    if (!u) return alert("Please enter a username");
+    setLoading(true);
+
+    try {
+      const [rightsResp, accessResp] = await Promise.all([
+        fetch(`http://localhost:8080/EmployeeRights/Byuserid/${encodeURIComponent(u)}`),
+        fetch(`http://localhost:8080/Employee/Byuserid/${encodeURIComponent(u)}`),
+      ]);
+
+      if (!rightsResp.ok) throw new Error(`Rights HTTP ${rightsResp.status}`);
+      if (!accessResp.ok) throw new Error(`Access HTTP ${accessResp.status}`);
+
+      const rightsData = await rightsResp.json();
+      const accessData = await accessResp.json();
+
+      const rightsRows = Array.isArray(rightsData) ? rightsData : [rightsData];
+      const accessRows = Array.isArray(accessData) ? accessData : [accessData];
+
+      setRightsRowData(rightsRows);
+      setAccessRowData(accessRows);
+
+      // dynamic columns for Access
+      if (accessRows.length > 0) {
+        const cols = Object.keys(accessRows[0]).map((k) => ({
+          headerName: toHeader(k),
+          field: k,
+        }));
+        setAccessColumnDefs(cols);
+      } else {
+        setAccessColumnDefs([]);
+      }
+
+      // adjust heights based on row counts
+      setAccessHeight(computeHeight(accessRows.length));
+      setRightsHeight(computeHeight(rightsRows.length));
+    } catch (e) {
+      console.error(e);
+      alert("Failed to fetch data. Check server and try again.");
+      setRightsRowData([]);
+      setAccessRowData([]);
+      setAccessColumnDefs([]);
+      setAccessHeight(computeHeight(0));
+      setRightsHeight(computeHeight(0));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const clearInput = () => {
+    setUsername("");
+    setRightsRowData([]);
+    setAccessRowData([]);
+    setAccessColumnDefs([]);
+    setAccessHeight(computeHeight(0));
+    setRightsHeight(computeHeight(0));
+  };
+
+  return (
+    <div className="page">
+      <header className="page-header md-elevate-in">
+        <h2 className="title">Workflow Access Validation</h2>
+
+        {/* Centered Search Bar */}
+        <div className="toolbar">
+          <div className="input-wrap">
+            <input
+              className="input"
+              type="text"
+              placeholder="Enter username (e.g., john_doe)"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+            {!!username && (
+              <button
+                type="button"
+                onClick={clearInput}
+                title="Clear"
+                className="clear-btn"
+                aria-label="Clear input"
+              >
+                ×
+              </button>
+            )}
+          </div>
+
+          <button
+            onClick={handleSearch}
+            disabled={loading}
+            className="btn md-ripple"
+          >
+            {loading ? "Loading..." : "Search"}
+            <span className="btn-glow" />
+          </button>
+        </div>
+      </header>
+
+      {/* User Access Card */}
+      <section className="card md-fade-in">
+        <div className="card-head">
+          <h3>User Access</h3>
+        </div>
+        <div
+          className="ag-theme-quartz grid"
+          style={{ height: accessHeight }}
+        >
+          <AgGridReact
+            ref={accessGridRef}
+            columnDefs={accessColumnDefs}
+            defaultColDef={defaultColDef}
+            rowData={accessRowData}
+            animateRows
+          />
+        </div>
+      </section>
+
+      {/* User Rights Card */}
+      <section className="card md-fade-in">
+        <div className="card-head">
+          <h3>User Rights</h3>
+        </div>
+        <div
+          className="ag-theme-quartz grid"
+          style={{ height: rightsHeight }}
+        >
+          <AgGridReact
+            ref={rightsGridRef}
+            columnDefs={rightsColumnDefs}
+            defaultColDef={defaultColDef}
+            rowData={rightsRowData}
+            animateRows
+          />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export default App;

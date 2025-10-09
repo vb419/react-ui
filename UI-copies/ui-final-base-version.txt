@@ -1,0 +1,190 @@
+import React, { useRef, useState } from "react";
+import { AgGridReact } from "ag-grid-react";
+import "ag-grid-community/styles/ag-grid.css";
+import "ag-grid-community/styles/ag-theme-quartz.css";
+import { AllCommunityModule, ModuleRegistry } from "ag-grid-community";
+ModuleRegistry.registerModules([AllCommunityModule]);
+
+function App() {
+  const rightsGridRef = useRef(null);
+  const accessGridRef = useRef(null);
+
+  const [username, setUsername] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [rightsRowData, setRightsRowData] = useState([]);
+  const [accessRowData, setAccessRowData] = useState([]);
+  const [accessColumnDefs, setAccessColumnDefs] = useState([]);
+
+  const rightsColumnDefs = [
+    { headerName: "User ID", field: "serialNumber" },
+    { headerName: "SSO ID", field: "userId" },
+    { headerName: "First Name", field: "firstName" },
+    { headerName: "Last Name", field: "lastName" },
+    { headerName: "Region", field: "region" },
+    { headerName: "Department", field: "department" },
+    { headerName: "Sub Department", field: "subDepartment" },
+  ];
+
+  const defaultColDef = { sortable: true, filter: true, flex: 1 };
+
+  const toHeader = (key) =>
+    key
+      .replace(/[_\-]+/g, " ")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\b\w/g, (m) => m.toUpperCase());
+
+  const handleSearch = async () => {
+    const u = username.trim();
+    if (!u) return alert("Please enter a username");
+    setLoading(true);
+
+    try {
+      const [rightsResp, accessResp] = await Promise.all([
+        fetch(`http://localhost:8080/EmployeeRights/Byuserid/${encodeURIComponent(u)}`),
+        fetch(`http://localhost:8080/Employee/Byuserid/${encodeURIComponent(u)}`),
+      ]);
+
+      if (!rightsResp.ok) throw new Error(`Rights HTTP ${rightsResp.status}`);
+      if (!accessResp.ok) throw new Error(`Access HTTP ${accessResp.status}`);
+
+      const rightsData = await rightsResp.json();
+      const accessData = await accessResp.json();
+
+      const rightsRows = Array.isArray(rightsData) ? rightsData : [rightsData];
+      const accessRows = Array.isArray(accessData) ? accessData : [accessData];
+
+      setRightsRowData(rightsRows);
+      setAccessRowData(accessRows);
+
+      if (accessRows.length > 0) {
+        const cols = Object.keys(accessRows[0]).map((k) => ({
+          headerName: toHeader(k),
+          field: k,
+        }));
+        setAccessColumnDefs(cols);
+      } else {
+        setAccessColumnDefs([]);
+      }
+    } catch (e) {
+      console.error(e);
+      alert("Failed to fetch data. Check server and try again.");
+      setRightsRowData([]);
+      setAccessRowData([]);
+      setAccessColumnDefs([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const clearInput = () => {
+    setUsername("");
+    setRightsRowData([]);
+    setAccessRowData([]);
+  };
+
+  return (
+    <div style={{ padding: 16 }}>
+      <h2
+        style={{
+          textAlign: "center",
+          marginBottom: 32, // ✅ Added extra vertical space below heading
+        }}
+      >
+        Workflow Access Validation
+      </h2>
+
+      {/* Centered Search box with Clear (×) */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 16, // spacing between input and button
+          marginBottom: 20,
+        }}
+      >
+        <div style={{ position: "relative", width: 320 }}>
+          <input
+            type="text"
+            placeholder="Enter username (e.g., john_doe)"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            style={{
+              padding: "8px 32px 8px 10px",
+              width: "100%",
+              borderRadius: 6,
+              border: "1px solid #d0d7de",
+              outline: "none",
+              boxSizing: "border-box",
+            }}
+          />
+          {!!username && (
+            <button
+              type="button"
+              onClick={clearInput}
+              title="Clear"
+              style={{
+                position: "absolute",
+                right: 8,
+                top: "50%",
+                transform: "translateY(-50%)",
+                border: "none",
+                background: "transparent",
+                fontSize: 18,
+                color: "#8b949e",
+                cursor: "pointer",
+                lineHeight: 1,
+              }}
+              aria-label="Clear input"
+            >
+              ×
+            </button>
+          )}
+        </div>
+
+        <button
+          onClick={handleSearch}
+          disabled={loading}
+          style={{
+            padding: "8px 18px",
+            borderRadius: 6,
+            border: "1px solid #eb1f60ff",
+            background: loading ? "#99b6ff" : "#eb1f1fff",
+            color: "#fff",
+            cursor: loading ? "default" : "pointer",
+          }}
+        >
+          {loading ? "Loading..." : "Search"}
+        </button>
+      </div>
+
+      {/* User Access Table */}
+      <h3 style={{ margin: "4px 0" }}>User Access</h3>
+      <div className="ag-theme-quartz" style={{ height: 400, marginBottom: 8 }}>
+        <AgGridReact
+          ref={accessGridRef}
+          columnDefs={accessColumnDefs}
+          defaultColDef={defaultColDef}
+          rowData={accessRowData}
+          animateRows
+        />
+      </div>
+
+      {/* User Rights Table */}
+      <h3 style={{ margin: "4px 0" }}>User Rights</h3>
+      <div className="ag-theme-quartz" style={{ height: 400, marginTop: 4 }}>
+        <AgGridReact
+          ref={rightsGridRef}
+          columnDefs={rightsColumnDefs}
+          defaultColDef={defaultColDef}
+          rowData={rightsRowData}
+          animateRows
+        />
+      </div>
+    </div>
+  );
+}
+
+export default App;
